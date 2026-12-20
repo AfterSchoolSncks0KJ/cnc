@@ -1,4 +1,4 @@
-# cnc v2.5
+# CNC v2.5
 
 ## Requirements
 
@@ -16,9 +16,6 @@ You’ll need basic Linux command-line skills.
 
 ### 1. Prepare the server
 
-> [!NOTE]
-> The first command upgrades installed packages across the server. The `-y` flag automatically confirms the upgrade.
-
 ```bash
 sudo apt update && sudo apt upgrade -y
 sudo apt install git -y
@@ -31,14 +28,7 @@ git clone https://github.com/AfterSchoolSncks0KJ/cnc.git
 cd cnc
 ```
 
-### 3. Review the Ubuntu installer
-
-> [!WARNING]
-> Review `setup.sh` before running it. The script changes MySQL root authentication, grants global database privileges and makes files writable by everyone with `chmod 777 *`.
-
-The installer already creates the database and user. Running it after the manual steps below would expand the account's privileges. It also requests [`mysql_native_password`](https://dev.mysql.com/doc/refman/8.4/en/native-pluggable-authentication.html), which MySQL 8.4 disables by default and MySQL 9.0 removes.
-
-## Manual MySQL setup for Ubuntu and Debian
+## MySQL setup for Ubuntu and Debian
 
 These steps restrict MySQL to local connections and create an empty `AURACNC` database with a local account named `AURACNC-USER`. If MySQL is already running, skip to step 2.
 
