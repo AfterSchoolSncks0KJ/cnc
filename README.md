@@ -1,114 +1,104 @@
-# CAT-CnC v2.5
+# Git and MySQL on Ubuntu and Debian
 
-CAT-CnC runs on Ubuntu 24.04. The included `setup.sh` script automates installation on a VPS or dedicated server.
-
-For database setup only, go to [Manual MySQL setup for Ubuntu and Debian](#manual-mysql-setup-for-ubuntu-and-debian). The full installer targets Ubuntu 24.04.
+Clone GitHub’s [Hello World example](https://github.com/octocat/Hello-World), create a local MySQL database and check the new user's access by reading a sample row.
 
 ## Requirements
 
-| Component | Minimum requirement |
-| --- | --- |
-| Operating system | Ubuntu 24.04 |
-| CPU | 1 core |
-| Memory | 2 GB RAM |
-| Access | A user account with `sudo` privileges |
-| Network | Internet access to download packages and clone the repository |
+- A brain
+- Basic Linux command-line knowledge
+- A VPS or dedicated server with at least **1 CPU core** and **2 GB RAM**
+- A fresh installation of Ubuntu 24.04 or a Debian release supported by MySQL
+- Bash, `sudo` privileges and an internet connection
 
-You’ll need basic Linux command-line skills. Step 1 covers Git installation.
+Run one block at a time in the same terminal. Stop if a command fails.
 
-## Quick start
-
-### 1. Prepare the server
-
-> [!NOTE]
-> The first command upgrades installed packages across the server. The `-y` flag automatically confirms the upgrade.
+## 1. Install Git and clone the example
 
 ```bash
-sudo apt update && sudo apt upgrade -y
-sudo apt install git -y
+sudo apt update &&
+sudo apt install -y git curl ca-certificates &&
+git clone https://github.com/octocat/Hello-World.git &&
+cd Hello-World &&
+cat README
 ```
 
-### 2. Clone the repository
+## 2. Install MySQL
+
+Choose **one** of the following blocks. If you already have MySQL 8.0.18 or later, skip to step 3. Use a fresh machine for this tutorial if you already have MariaDB or another database server installed.
+
+### Ubuntu 24.04
+
+Install [MySQL from Ubuntu’s repositories](https://ubuntu.com/server/docs/how-to/databases/install-mysql/).
 
 ```bash
-git clone https://github.com/AfterSchoolSncks0KJ/cnc.git
-cd cnc
-```
-
-### 3. Review the Ubuntu installer
-
-> [!WARNING]
-> Do not run `sudo bash setup.sh` unchanged. The script contains hardcoded passwords, changes MySQL root authentication, grants global database privileges and makes files writable by everyone with `chmod 777 *`. Rotate both passwords if they have already been used.
-
-The installer already creates the database and user. Running it after the manual steps below would expand the account's privileges. It also requests [`mysql_native_password`](https://dev.mysql.com/doc/refman/8.4/en/native-pluggable-authentication.html), which MySQL 8.4 disables by default and MySQL 9.0 removes.
-
-## Manual MySQL setup for Ubuntu and Debian
-
-These steps create an empty `AURACNC` database and a local MySQL account named `AURACNC-USER`. They leave MySQL root authentication unchanged. If MySQL is already running, skip to step 2.
-
-### 1. Install MySQL
-
-**Ubuntu 24.04** includes [MySQL Server](https://ubuntu.com/server/docs/how-to/databases/install-mysql/) in its package repositories.
-
-```bash
-sudo apt update
-sudo apt install mysql-server
+sudo apt install -y mysql-server &&
 sudo systemctl enable --now mysql
 ```
 
-**Debian** users should check the database package first. On [Debian 13](https://packages.debian.org/trixie/default-mysql-server), `default-mysql-server` installs MariaDB. The SQL below uses MySQL's password generator and requires MySQL 8.0.18 or later.
+### Debian
 
-On a fresh Debian system, download the [MySQL APT configuration package](https://dev.mysql.com/downloads/repo/apt/) for your supported release. In the download directory, run the following command with the actual filename in place of `<version>`.
-
-```bash
-sudo dpkg -i 'mysql-apt-config_<version>_all.deb'
-```
-
-Select MySQL 8.4 LTS if available, confirm the selection, then install the server. If another database server is already installed, review the [MySQL APT guide](https://dev.mysql.com/doc/mysql-apt-repo-quick-guide/en/) before changing packages.
+[Debian 13’s default MySQL package](https://packages.debian.org/trixie/default-mysql-server) installs MariaDB. This example uses the [official MySQL APT repository](https://dev.mysql.com/downloads/repo/apt/). Select **MySQL 8.4 LTS** in the package dialog and confirm with **OK**. If prompted for a MySQL root password, leave it blank to use [local socket authentication](https://dev.mysql.com/doc/mysql-apt-repo-quick-guide/en/).
 
 ```bash
-sudo apt update
-sudo apt install mysql-server
-sudo systemctl enable --now mysql
+(
+  cd "$(mktemp -d)" &&
+  curl -fL -o mysql-apt-config.deb https://dev.mysql.com/get/mysql-apt-config_0.8.40-1_all.deb &&
+  sudo apt install ./mysql-apt-config.deb &&
+  sudo apt update &&
+  sudo apt install mysql-server &&
+  sudo systemctl enable --now mysql
+)
 ```
 
-### 2. Sign in as a database administrator
+## 3. Block remote MySQL logins
 
-For local socket authentication, use the following command.
+Run the [security wizard](https://dev.mysql.com/doc/refman/8.4/en/mysql-secure-installation.html) on either distribution.
 
 ```bash
-sudo mysql
+sudo mysql_secure_installation
 ```
 
-If you set a MySQL root password during installation, use `mysql -u root -p` instead. Enter the password at the prompt.
+Answer **Y** to **Disallow root login remotely?** and **Reload privilege tables now?** if asked. On a fresh installation, also answer **Y** to remove anonymous accounts and the test database.
 
-### 3. Create the database and local user
-
-Run these statements at the `mysql>` prompt. Save the [generated password](https://dev.mysql.com/doc/refman/8.0/en/password-management.html#random-password-generation) in a password manager as soon as it appears. Keep it out of Git and shell commands.
-
-```sql
-CREATE DATABASE IF NOT EXISTS `AURACNC` CHARACTER SET utf8mb4;
-CREATE USER 'AURACNC-USER'@'localhost' IDENTIFIED BY RANDOM PASSWORD;
-```
-
-If the account already exists, stop here and inspect its permissions with `SHOW GRANTS FOR 'AURACNC-USER'@'localhost';`. Adding a narrower grant does not remove earlier global privileges.
-
-### 4. Limit access to this database
-
-For the newly created user, grant permission to read and modify rows in `AURACNC`. These [database privileges](https://dev.mysql.com/doc/refman/8.4/en/creating-accounts.html) do not allow table creation or schema changes. Use a separate administrator account for migrations.
-
-```sql
-GRANT SELECT, INSERT, UPDATE, DELETE
-  ON `AURACNC`.* TO 'AURACNC-USER'@'localhost';
-EXIT;
-```
-
-### 5. Verify the login and permissions
-
-Back in the terminal, run the following command and enter the generated password when prompted.
+The remote login question covers the root account. For a local-only tutorial server, bind both [classic MySQL](https://dev.mysql.com/doc/refman/8.4/en/server-system-variables.html#sysvar_bind_address) and [X Protocol](https://dev.mysql.com/doc/refman/8.4/en/x-plugin-options-system-variables.html#sysvar_mysqlx_bind_address) to loopback. This disconnects remote clients. The block assumes the package loads `/etc/mysql/mysql.conf.d/` and refuses to overwrite an existing file.
 
 ```bash
-mysql -u AURACNC-USER -p -D AURACNC -e "SELECT CURRENT_USER(), DATABASE(); SHOW GRANTS;"
+sudo sh -C -c 'cat > /etc/mysql/mysql.conf.d/90-local-only.cnf' <<'MYSQL_CONFIG'
+[mysqld]
+bind-address = 127.0.0.1
+loose-mysqlx-bind-address = 127.0.0.1
+MYSQL_CONFIG
 ```
 
-Check that the result shows `AURACNC-USER@localhost` and `AURACNC`. The four data privileges should apply only to tables in `AURACNC`. A separate `USAGE ON *.*` entry grants no global privileges.
+```bash
+sudo mysqld --validate-config --user=mysql &&
+sudo systemctl restart mysql &&
+sudo systemctl is-active mysql &&
+sudo ss -ltnp | grep mysqld
+```
+
+Check for `active` and `127.0.0.1:3306` in the **Local Address:Port** column. If X Protocol is enabled, expect `127.0.0.1:33060` too. Stop if any MySQL listener shows a wildcard or a non-loopback address.
+
+## 4. Create a database and a local user
+
+Paste this block into Bash once. It creates a database named `tutorial`, adds a greeting and gives `reader` permission to read that table. Save the [generated password](https://dev.mysql.com/doc/refman/8.0/en/password-management.html#random-password-generation) in a password manager when it appears.
+
+```bash
+sudo mysql --table <<'SQL'
+CREATE DATABASE tutorial CHARACTER SET utf8mb4;
+CREATE TABLE tutorial.greetings (message VARCHAR(100) NOT NULL);
+INSERT INTO tutorial.greetings VALUES ('Hello World!');
+CREATE USER 'reader'@'localhost' IDENTIFIED BY RANDOM PASSWORD;
+GRANT SELECT ON tutorial.greetings TO 'reader'@'localhost';
+SQL
+```
+
+## 5. Test the login
+
+Enter the generated password when prompted.
+
+```bash
+mysql -u reader -p -D tutorial -e "SELECT CURRENT_USER(), DATABASE(), message FROM greetings;"
+```
+
+The result should show `reader@localhost`, `tutorial` and `Hello World!`.
