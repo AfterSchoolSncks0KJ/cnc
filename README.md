@@ -1,66 +1,45 @@
-# Git and MySQL on Ubuntu and Debian
+# MySQL security on Ubuntu and Debian
 
-Clone GitHub’s [Hello World example](https://github.com/octocat/Hello-World), create a local MySQL database and check the new user's access by reading a sample row.
+Use this guide on an existing MySQL 8.0 or 8.4 server when every database client runs on the same host. It covers remote root logins, network access for all accounts and a final check of the active listeners.
 
-## Requirements
+> [!IMPORTANT]
+> Restarting MySQL interrupts active connections. Restricting it to the local machine also disconnects remote applications, replicas and backup clients. Confirm that you have local administrator access before continuing.
 
-- A brain
-- Basic Linux command-line knowledge
-- A VPS or dedicated server with at least **1 CPU core** and **2 GB RAM**
-- A fresh installation of Ubuntu 24.04 or a Debian release supported by MySQL
-- Bash, `sudo` privileges and an internet connection
+Run each block in Bash on the database server. Stop if a command fails.
 
-Run one block at a time in the same terminal. Stop if a command fails.
-
-## 1. Install Git and clone the example
+## 1. Check the server and configuration directory
 
 ```bash
-sudo apt update &&
-sudo apt install -y git curl ca-certificates &&
-git clone https://github.com/octocat/Hello-World.git &&
-cd Hello-World &&
-cat README
+mysql --version
+sudo systemctl is-active mysql
+sudo ss -ltnp | grep mysqld
+sudo grep -E '^[[:space:]]*!includedir[[:space:]]+/etc/mysql/mysql\.conf\.d/?[[:space:]]*$' /etc/mysql/my.cnf
 ```
 
-## 2. Install MySQL
+Continue if the service reports `active` and the last command prints the include directory. These instructions assume the standard MySQL package layout. If the version mentions MariaDB or the include directory is missing, stop here.
 
-Choose **one** of the following blocks. If you already have MySQL 8.0.18 or later, skip to step 3. Use a fresh machine for this tutorial if you already have MariaDB or another database server installed.
+## 2. Disable remote root logins
 
-### Ubuntu 24.04
-
-Install [MySQL from Ubuntu’s repositories](https://ubuntu.com/server/docs/how-to/databases/install-mysql/).
-
-```bash
-sudo apt install -y mysql-server &&
-sudo systemctl enable --now mysql
-```
-
-### Debian
-
-[Debian 13’s default MySQL package](https://packages.debian.org/trixie/default-mysql-server) installs MariaDB. This example uses the [official MySQL APT repository](https://dev.mysql.com/downloads/repo/apt/). Select **MySQL 8.4 LTS** in the package dialog and confirm with **OK**. If prompted for a MySQL root password, leave it blank to use [local socket authentication](https://dev.mysql.com/doc/mysql-apt-repo-quick-guide/en/).
-
-```bash
-(
-  cd "$(mktemp -d)" &&
-  curl -fL -o mysql-apt-config.deb https://dev.mysql.com/get/mysql-apt-config_0.8.40-1_all.deb &&
-  sudo apt install ./mysql-apt-config.deb &&
-  sudo apt update &&
-  sudo apt install mysql-server &&
-  sudo systemctl enable --now mysql
-)
-```
-
-## 3. Block remote MySQL logins
-
-Run the [security wizard](https://dev.mysql.com/doc/refman/8.4/en/mysql-secure-installation.html) on either distribution.
+Run the [MySQL security utility](https://dev.mysql.com/doc/refman/8.4/en/mysql-secure-installation.html) and authenticate when prompted.
 
 ```bash
 sudo mysql_secure_installation
 ```
 
-Answer **Y** to **Disallow root login remotely?** and **Reload privilege tables now?** if asked. On a fresh installation, also answer **Y** to remove anonymous accounts and the test database.
+The prompts vary by version. For a server with no dependencies on anonymous accounts or the test database, use these answers when prompted.
 
-The remote login question covers the root account. For a local-only tutorial server, bind both [classic MySQL](https://dev.mysql.com/doc/refman/8.4/en/server-system-variables.html#sysvar_bind_address) and [X Protocol](https://dev.mysql.com/doc/refman/8.4/en/x-plugin-options-system-variables.html#sysvar_mysqlx_bind_address) to loopback. This disconnects remote clients. The block assumes the package loads `/etc/mysql/mysql.conf.d/` and refuses to overwrite an existing file.
+| Prompt | Answer |
+| --- | --- |
+| Remove anonymous users? | Y |
+| Disallow root login remotely? | **Y** |
+| Remove test database and access to it? | Y, only if the database is disposable |
+| Reload privilege tables now? | Y |
+
+The remote login question applies only to MySQL `root`. Complete step 3 to restrict direct network access for other accounts too.
+
+## 3. Restrict MySQL to the local machine
+
+This block creates a separate configuration file for [classic MySQL](https://dev.mysql.com/doc/refman/8.4/en/server-system-variables.html#sysvar_bind_address) and the [X Protocol](https://dev.mysql.com/doc/refman/8.4/en/x-plugin-options-system-variables.html#sysvar_mysqlx_bind_address). It stops if the file already exists. The `loose-` prefix allows MySQL to ignore the X Protocol option if the plugin is absent.
 
 ```bash
 sudo sh -C -c 'cat > /etc/mysql/mysql.conf.d/90-local-only.cnf' <<'MYSQL_CONFIG'
@@ -70,35 +49,42 @@ loose-mysqlx-bind-address = 127.0.0.1
 MYSQL_CONFIG
 ```
 
+[Validate the configuration](https://dev.mysql.com/doc/refman/8.4/en/server-configuration-validation.html) before restarting the service.
+
 ```bash
 sudo mysqld --validate-config --user=mysql &&
 sudo systemctl restart mysql &&
-sudo systemctl is-active mysql &&
+sudo systemctl is-active mysql
+```
+
+## 4. Verify the result
+
+```bash
 sudo ss -ltnp | grep mysqld
 ```
 
-Check for `active` and `127.0.0.1:3306` in the **Local Address:Port** column. If X Protocol is enabled, expect `127.0.0.1:33060` too. Stop if any MySQL listener shows a wildcard or a non-loopback address.
+Check the **Local Address:Port** column for every MySQL listener. The peer address column can still show a wildcard.
 
-## 4. Create a database and a local user
+| Local address | Meaning |
+| --- | --- |
+| `127.0.0.1:3306` | Classic MySQL is listening locally on its default port. |
+| `127.0.0.1:33060` | X Protocol is listening locally on its default port, if enabled. |
+| `0.0.0.0`, `[::]`, `*` or any non-loopback IP | A listener may accept external connections. Check the active configuration before relying on the restriction. |
 
-Paste this block into Bash once. It creates a database named `tutorial`, adds a greeting and gives `reader` permission to read that table. Save the [generated password](https://dev.mysql.com/doc/refman/8.0/en/password-management.html#random-password-generation) in a password manager when it appears.
-
-```bash
-sudo mysql --table <<'SQL'
-CREATE DATABASE tutorial CHARACTER SET utf8mb4;
-CREATE TABLE tutorial.greetings (message VARCHAR(100) NOT NULL);
-INSERT INTO tutorial.greetings VALUES ('Hello World!');
-CREATE USER 'reader'@'localhost' IDENTIFIED BY RANDOM PASSWORD;
-GRANT SELECT ON tutorial.greetings TO 'reader'@'localhost';
-SQL
-```
-
-## 5. Test the login
-
-Enter the generated password when prompted.
+If there is no output, confirm that MySQL is active and check the service log. An empty result alone does not confirm that the change worked.
 
 ```bash
-mysql -u reader -p -D tutorial -e "SELECT CURRENT_USER(), DATABASE(), message FROM greetings;"
+sudo systemctl is-active mysql
+sudo journalctl -u mysql -n 30 --no-pager
 ```
 
-The result should show `reader@localhost`, `tutorial` and `Hello World!`.
+## Recovery if validation or restart fails
+
+Only use this block if step 3 created the file during this session. It moves the new file out of the active configuration and restores the previous network settings, which may allow remote connections again.
+
+```bash
+sudo mv -n /etc/mysql/mysql.conf.d/90-local-only.cnf /etc/mysql/mysql.conf.d/90-local-only.cnf.disabled &&
+sudo mysqld --validate-config --user=mysql &&
+sudo systemctl restart mysql &&
+sudo systemctl is-active mysql
+```
