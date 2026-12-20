@@ -4,7 +4,7 @@
 
 | Component | Minimum requirement |
 | --- | --- |
-| Operating system | Ubuntu 24.04 |
+| Operating system | Ubuntu 24.04 or Debian 13 |
 | CPU | 1 core |
 | Memory | 2 GB RAM |
 | Access | A user account with `sudo` privileges |
