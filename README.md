@@ -1,8 +1,4 @@
-# CAT-CnC v2.5
-
-CAT-CnC runs on Ubuntu 24.04. The included `setup.sh` script automates installation on a VPS or dedicated server.
-
-For database setup only, go to [Manual MySQL setup for Ubuntu and Debian](#manual-mysql-setup-for-ubuntu-and-debian). The full installer targets Ubuntu 24.04.
+# cnc v2.5
 
 ## Requirements
 
@@ -14,7 +10,7 @@ For database setup only, go to [Manual MySQL setup for Ubuntu and Debian](#manua
 | Access | A user account with `sudo` privileges |
 | Network | Internet access to download packages and clone the repository |
 
-You’ll need basic Linux command-line skills. Step 1 covers Git installation.
+You’ll need basic Linux command-line skills.
 
 ## Quick start
 
